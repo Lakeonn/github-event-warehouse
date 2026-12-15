@@ -68,7 +68,8 @@ jobs:
           TARGET_DATE="${{ github.event.inputs.target_date || '2025-01-01' }}"
           echo "Checking files for date: $TARGET_DATE"
 
-          EXISTING_FILES=$(snow sql -x -q "LIST @STAGING.github_stage;" --format JSON || echo "[]")
+          # If stage doesn't exist yet on first PROD run, fall back cleanly to empty list
+          EXISTING_FILES=$(snow sql -x -q "LIST @STAGING.github_stage;" --format JSON 2>/dev/null || echo "[]")
 
           DOWNLOADED=0
           for H in $(seq 0 23); do
