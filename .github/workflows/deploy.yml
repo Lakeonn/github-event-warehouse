@@ -90,14 +90,13 @@ jobs:
         run: |
           snow sql -x -f snowflake/2.staging/11_load_data_to_stage_cli.sql
 
-      - name: Load bronze till silver. 
+      - name: Create Bronze & Silver tables and procedures
         run: |
           snow sql -x -f snowflake/3.bronze/12_create_bronze_table.sql
-          snow sql -x -f snowflake/3.bronze/13_load_data_into_bronze.sql
           snow sql -x -f snowflake/4.silver/14_create_silver_flattened_table.sql
           snow sql -x -f snowflake/4.silver/15_load_data_into_silver.sql
 
-      - name: Build gold stored procedures. 
+      - name: Build Gold stored procedures
         run: |
           snow sql -x -f snowflake/5.gold/16_dim_users_current.sql
           snow sql -x -f snowflake/5.gold/17_dim_users_historical.sql
@@ -106,9 +105,13 @@ jobs:
           snow sql -x -f snowflake/5.gold/20_dim_date.sql
           snow sql -x -f snowflake/5.gold/21_fact_github_events.sql
 
-      - name: Enable tasks. 
+      - name: Enable Task DAG
         run: |
           snow sql -x -f snowflake/6.tasks/99_create_and_enable_tasks.sql
+
+      - name: Load data into Bronze (triggers Stream & Task DAG)
+        run: |
+          snow sql -x -f snowflake/3.bronze/13_load_data_into_bronze.sql
 
   notify-failure:
     needs: [build-test, build-prod]
