@@ -109,13 +109,6 @@ jobs:
         run: |
           snow sql -x -f snowflake/6.tasks/99_create_and_enable_tasks.sql
 
-
-
-
-
-
-
-
   notify-failure:
     needs: [build-test, build-prod]
     if: failure()
