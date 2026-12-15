@@ -19,7 +19,7 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    environment: TEST
+    environment: TEST1
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
@@ -42,7 +42,7 @@ jobs:
   build-prod:
     needs: build-test
     runs-on: ubuntu-latest
-    environment: PROD
+    environment: PROD1
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}

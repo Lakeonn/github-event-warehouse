@@ -9,7 +9,7 @@ on:
 jobs:
   validate-dev:
     runs-on: ubuntu-latest
-    environment: DEV
+    environment: DEV1
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
