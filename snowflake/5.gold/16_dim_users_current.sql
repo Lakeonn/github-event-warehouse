@@ -1,0 +1,80 @@
+USE ROLE ACCOUNTADMIN; 
+
+USE WAREHOUSE GHE_WH; 
+
+--USE DATABASE DEV1; 
+
+
+CREATE OR REPLACE PROCEDURE GOLD.SP_CREATE_DIM_USERS_CURRENT()
+RETURNS STRING
+LANGUAGE SQL
+AS
+$$
+
+BEGIN
+
+CREATE TABLE IF NOT EXISTS GOLD.DIM_USERS_CURRENT (
+    USER_ID NUMBER NOT NULL, 
+    USER_LOGIN STRING, 
+    USER_DISPLAY_LOGIN STRING, 
+    CREATED_AT TIMESTAMP_NTZ, 
+    UPDATED_AT TIMESTAMP_NTZ
+);
+
+MERGE INTO GOLD.DIM_USERS_CURRENT t
+USING (
+    SELECT 
+        *
+    FROM (
+        SELECT
+            ACTOR_ID AS USER_ID,
+            ACTOR_LOGIN AS USER_LOGIN,
+            ACTOR_DISPLAY_LOGIN AS USER_DISPLAY_LOGIN,
+            CREATED_AT,
+    
+            ROW_NUMBER() OVER (
+                PARTITION BY ACTOR_ID
+                ORDER BY CREATED_AT DESC
+            ) AS RN
+    
+        FROM SILVER.GITHUB_EVENTS
+        WHERE ACTOR_ID IS NOT NULL 
+    )
+    WHERE RN = 1
+    ) s
+    
+    ON t.USER_ID = s.USER_ID
+
+WHEN MATCHED AND (
+COALESCE(t.USER_LOGIN, '') <> COALESCE(s.USER_LOGIN, '') OR 
+COALESCE(t.USER_DISPLAY_LOGIN, '') <> COALESCE(s.USER_DISPLAY_LOGIN, '')
+) 
+    THEN
+        UPDATE SET t.USER_LOGIN = s.USER_LOGIN, 
+                    t.USER_DISPLAY_LOGIN = s.USER_DISPLAY_LOGIN, 
+                    t.UPDATED_AT = s.CREATED_AT
+WHEN NOT MATCHED 
+    THEN 
+        INSERT (
+            USER_ID, 
+            USER_LOGIN, 
+            USER_DISPLAY_LOGIN, 
+            CREATED_AT, 
+            UPDATED_AT
+        )
+
+        VALUES (
+            s.USER_ID, 
+            s.USER_LOGIN, 
+            s.USER_DISPLAY_LOGIN, 
+            s.CREATED_AT, 
+            s.CREATED_AT
+        );
+
+COMMIT;
+
+RETURN 'SUCCESS';
+
+END;
+
+$$;

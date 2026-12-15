@@ -1,0 +1,53 @@
+name: CI - Validate on DEV
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  validate-dev:
+    runs-on: ubuntu-latest
+    environment: DEV
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_STAGING_SCHEMA }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_ETL_WAREHOUSE }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Snowflake CLI
+        run: pip install snowflake-cli
+
+      - name: Validate DEV connection
+        run: snow connection test --temporary-connection
+
+      - name: Deploy DDL & Stored Procedures to DEV
+        run: |
+          snow sql -x -f snowflake/3.bronze/12_create_bronze_table.sql
+          snow sql -x -f snowflake/4.silver/14_create_silver_flattened_table.sql
+          snow sql -x -f snowflake/4.silver/15_load_data_into_silver.sql
+          snow sql -x -f snowflake/5.gold/16_dim_users_current.sql
+          snow sql -x -f snowflake/5.gold/17_dim_users_historical.sql
+          snow sql -x -f snowflake/5.gold/18_dim_event_type.sql
+          snow sql -x -f snowflake/5.gold/19_dim_repo_current.sql
+          snow sql -x -f snowflake/5.gold/20_dim_date.sql
+          snow sql -x -f snowflake/5.gold/21_fact_github_events.sql
+          snow sql -x -f snowflake/6.tasks/99_create_and_enable_tasks.sql
+
+      - name: Notify Discord on CI Failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          curl -H "Content-Type: application/json" \
+               -X POST \
+               -d "{\"content\": \"⚠️ **CI Validation Failed (DEV)!**\nRepo: ${{ github.repository }}\nPR / Branch: ${{ github.head_ref || github.ref_name }}\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+               "$DISCORD_WEBHOOK_URL"

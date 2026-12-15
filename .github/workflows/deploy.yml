@@ -1,0 +1,131 @@
+name: Deploy & Ingest GH Archive
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: 'GH Archive date to ingest (YYYY-MM-DD)'
+        required: true
+        default: '2025-01-01'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    environment: TEST
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_STAGING_SCHEMA }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_ETL_WAREHOUSE }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Snowflake CLI
+        run: pip install snowflake-cli
+
+      - name: Validate TEST connection
+        run: snow connection test --temporary-connection
+
+  build-prod:
+    needs: build-test
+    runs-on: ubuntu-latest
+    environment: PROD
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_STAGING_SCHEMA }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_ETL_WAREHOUSE }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Snowflake CLI
+        run: pip install snowflake-cli
+
+      - name: Validate PROD connection
+        run: snow connection test --temporary-connection
+
+      - name: Download missing GH Archive files
+        run: |
+          mkdir -p data
+          TARGET_DATE="${{ github.event.inputs.target_date || '2025-01-01' }}"
+          echo "Checking files for date: $TARGET_DATE"
+
+          EXISTING_FILES=$(snow sql -x -q "LIST @STAGING.github_stage;" --format JSON || echo "[]")
+
+          DOWNLOADED=0
+          for H in $(seq 0 23); do
+            FILE="${TARGET_DATE}-${H}.json.gz"
+            if echo "$EXISTING_FILES" | grep -q "$FILE"; then
+              echo "Skipping $FILE (already in Snowflake stage)"
+            else
+              echo "Downloading $FILE..."
+              curl -f -s -S --retry 3 -o "data/${FILE}" "https://gharchive.org{FILE}"
+              DOWNLOADED=$((DOWNLOADED + 1))
+            fi
+          done
+
+          echo "HAS_NEW_FILES=$([ $DOWNLOADED -gt 0 ] && echo 'true' || echo 'false')" >> $GITHUB_ENV
+
+      - name: Load data into stage
+        if: env.HAS_NEW_FILES == 'true'
+        run: |
+          snow sql -x -f snowflake/2.staging/11_load_data_to_stage_cli.sql
+
+      - name: Load bronze till silver. 
+        run: |
+          snow sql -x -f snowflake/3.bronze/12_create_bronze_table.sql
+          snow sql -x -f snowflake/3.bronze/13_load_data_into_bronze.sql
+          snow sql -x -f snowflake/4.silver/14_create_silver_flattened_table.sql
+          snow sql -x -f snowflake/4.silver/15_load_data_into_silver.sql
+
+      - name: Build gold stored procedures. 
+        run: |
+          snow sql -x -f snowflake/5.gold/16_dim_users_current.sql
+          snow sql -x -f snowflake/5.gold/17_dim_users_historical.sql
+          snow sql -x -f snowflake/5.gold/18_dim_event_type.sql
+          snow sql -x -f snowflake/5.gold/19_dim_repo_current.sql
+          snow sql -x -f snowflake/5.gold/20_dim_date.sql
+          snow sql -x -f snowflake/5.gold/21_fact_github_events.sql
+
+      - name: Enable tasks. 
+        run: |
+          snow sql -x -f snowflake/6.tasks/99_create_and_enable_tasks.sql
+
+
+
+
+
+
+
+
+  notify-failure:
+    needs: [build-test, build-prod]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Discord on Failure
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          curl -H "Content-Type: application/json" \
+               -X POST \
+               -d "{\"content\": \"🚨 **Pipeline Failed!**\nRepo: ${{ github.repository }}\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+               "$DISCORD_WEBHOOK_URL"

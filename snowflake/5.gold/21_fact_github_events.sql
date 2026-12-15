@@ -1,0 +1,106 @@
+USE ROLE ACCOUNTADMIN; 
+
+USE WAREHOUSE GHE_WH; 
+
+--USE DATABASE DEV1; 
+
+USE SCHEMA GOLD;
+
+
+CREATE OR REPLACE PROCEDURE GOLD.SP_CREATE_FACT_GITHUB_EVENTS()
+RETURNS STRING
+LANGUAGE SQL
+AS
+$$
+
+BEGIN
+
+CREATE TABLE IF NOT EXISTS FACT_GITHUB_EVENTS (
+    EVENT_ID STRING NOT NULL,
+    DATE_KEY NUMBER,
+    USER_SCD_ID NUMBER,
+    REPO_ID NUMBER,
+    ORG_ID NUMBER, 
+    EVENT_TYPE_KEY NUMBER,
+    CREATED_AT TIMESTAMP_NTZ,
+    PUSH_SIZE NUMBER,
+    DISTINCT_SIZE NUMBER,
+    COMMIT_COUNT NUMBER,
+    ISSUE_ID NUMBER,
+    PR_ID NUMBER,
+    IS_PUBLIC BOOLEAN
+); 
+
+
+
+
+MERGE INTO FACT_GITHUB_EVENTS t
+USING (
+    SELECT
+        s.EVENT_ID,
+        d.DATE_KEY,
+        h.SCD_ID AS USER_SCD_ID,
+        s.REPO_ID,
+        s.ORG_ID, 
+        e.EVENT_TYPE_KEY,
+        s.CREATED_AT,
+        s.PUSH_SIZE,
+        s.DISTINCT_SIZE,
+        s.COMMIT_COUNT,
+        s.ISSUE_ID,
+        s.PR_ID,
+        s.IS_PUBLIC
+    FROM SILVER.GITHUB_EVENTS s
+    LEFT JOIN GOLD.DIM_USERS_HISTORICAL h
+        ON s.ACTOR_ID = h.USER_ID
+       AND s.CREATED_AT >= h.START_DATE
+       AND s.CREATED_AT < h.END_DATE
+    LEFT JOIN GOLD.DIM_DATE d
+        ON d.FULL_DATE = CAST(s.CREATED_AT AS DATE)
+    LEFT JOIN GOLD.DIM_EVENT_TYPES e
+        ON e.EVENT_TYPE = s.EVENT_TYPE
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY s.EVENT_ID ORDER BY s.CREATED_AT DESC) = 1
+) s 
+    ON t.EVENT_ID = s.EVENT_ID
+
+WHEN NOT MATCHED 
+    THEN 
+        INSERT (
+            EVENT_ID,
+            DATE_KEY,
+            USER_SCD_ID,
+            REPO_ID,
+            ORG_ID, 
+            EVENT_TYPE_KEY,
+            CREATED_AT,
+            PUSH_SIZE,
+            DISTINCT_SIZE,
+            COMMIT_COUNT,
+            ISSUE_ID,
+            PR_ID,
+            IS_PUBLIC
+        )
+        VALUES (
+            s.EVENT_ID, 
+            s.DATE_KEY,
+            s.USER_SCD_ID,
+            s.REPO_ID,
+            s.ORG_ID, 
+            s.EVENT_TYPE_KEY,
+            s.CREATED_AT,
+            s.PUSH_SIZE,
+            s.DISTINCT_SIZE,
+            s.COMMIT_COUNT,
+            s.ISSUE_ID,
+            s.PR_ID,
+            s.IS_PUBLIC
+        ); 
+
+
+COMMIT;
+
+RETURN 'SUCCESS';
+
+END;
+
+$$;

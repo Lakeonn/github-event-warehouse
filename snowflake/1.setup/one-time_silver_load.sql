@@ -1,0 +1,88 @@
+USE ROLE ACCOUNTADMIN; 
+
+USE WAREHOUSE GHE_WH; 
+
+--USE DATABASE DEV1; 
+
+INSERT INTO SILVER.GITHUB_EVENTS (
+    EVENT_ID,
+    EVENT_TYPE,
+    CREATED_AT,
+    IS_PUBLIC, 
+    ACTOR_ID,
+    ACTOR_LOGIN,
+    ACTOR_DISPLAY_LOGIN, 
+    ACTOR_URL, 
+    REPO_ID,
+    REPO_NAME,
+    REPO_URL, 
+    ORG_ID,
+    ORG_LOGIN,
+    ORG_URL,    
+    PUSH_ID,
+    PUSH_SIZE,
+    DISTINCT_SIZE,
+    REF,
+    HEAD_SHA,
+    BEFORE_SHA,
+    ACTION,
+    ISSUE_ID,
+    ISSUE_NUMBER,
+    ISSUE_STATE,
+    PR_ID,
+    PR_NUMBER,
+    PR_STATE,
+    PR_MERGED, 
+    COMMIT_COUNT,
+    RAW_PAYLOAD,
+    FILE_NAME,
+    LOAD_TIMESTAMP
+)
+
+SELECT
+    RAW_EVENT:id::STRING AS EVENT_ID,
+    RAW_EVENT:type::STRING AS EVENT_TYPE,
+    RAW_EVENT:created_at::TIMESTAMP_NTZ AS CREATED_AT,
+    RAW_EVENT:public::BOOLEAN AS IS_PUBLIC, 
+
+    RAW_EVENT:actor:id::NUMBER AS ACTOR_ID,
+    RAW_EVENT:actor:login::STRING AS ACTOR_LOGIN,
+    RAW_EVENT:actor:display_login::STRING AS ACTOR_DISPLAY_LOGIN, 
+    RAW_EVENT:actor:url::STRING AS ACTOR_URL, 
+    
+
+    RAW_EVENT:repo:id::NUMBER AS REPO_ID,
+    RAW_EVENT:repo:name::STRING AS REPO_NAME,
+    RAW_EVENT:repo:url::STRING AS REPO_URL, 
+
+    RAW_EVENT:org:id::NUMBER AS ORG_ID,
+    RAW_EVENT:org:login::STRING AS ORG_LOGIN,
+    RAW_EVENT:org:url::STRING AS ORG_URL,    
+
+    RAW_EVENT:payload:push_id::NUMBER AS PUSH_ID,
+    RAW_EVENT:payload:size::NUMBER AS PUSH_SIZE,
+    RAW_EVENT:payload:distinct_size::NUMBER AS DISTINCT_SIZE,
+    RAW_EVENT:payload:ref::STRING AS REF,
+    RAW_EVENT:payload:head::STRING AS HEAD_SHA,
+    RAW_EVENT:payload:before::STRING AS BEFORE_SHA,
+
+    RAW_EVENT:payload:action::STRING AS ACTION,
+
+    RAW_EVENT:payload:issue:id::NUMBER AS ISSUE_ID,
+    RAW_EVENT:payload:issue:number::NUMBER AS ISSUE_NUMBER,
+    RAW_EVENT:payload:issue:state::STRING AS ISSUE_STATE,
+
+    RAW_EVENT:payload:pull_request:id::NUMBER AS PR_ID,
+    RAW_EVENT:payload:pull_request:number::NUMBER AS PR_NUMBER,
+    RAW_EVENT:payload:pull_request:state::STRING AS PR_STATE,
+    RAW_EVENT:payload:pull_request:merged::BOOLEAN AS PR_MERGED, 
+
+    ARRAY_SIZE(RAW_EVENT:payload:commits) AS COMMIT_COUNT,
+
+
+    RAW_EVENT:payload AS RAW_PAYLOAD,
+
+    FILE_NAME,
+    LOAD_TIMESTAMP
+
+FROM BRONZE.GITHUB_EVENTS_RAW;
