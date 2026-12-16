@@ -78,7 +78,9 @@ jobs:
               echo "Skipping $FILE (already in Snowflake stage)"
             else
               echo "Downloading $FILE..."
-              curl -f -s -S --retry 3 -o "data/${FILE}" "https://gharchive.org{FILE}"
+              curl -f -s -S --retry 3 \
+                -o "data/$FILE" \
+                "https://data.gharchive.org/$FILE"
               DOWNLOADED=$((DOWNLOADED + 1))
             fi
           done
