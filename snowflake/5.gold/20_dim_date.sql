@@ -69,7 +69,7 @@ BEGIN
                 ELSE FALSE
             END AS IS_WEEKEND
 
-        FROM DEV1.SILVER.GITHUB_EVENTS
+        FROM SILVER.GITHUB_EVENTS
 
     ) s
     ON t.DATE_KEY = s.DATE_KEY
