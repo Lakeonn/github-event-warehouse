@@ -19,7 +19,7 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    environment: TEST
+    environment: TEST1
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
@@ -42,7 +42,7 @@ jobs:
   build-prod:
     needs: build-test
     runs-on: ubuntu-latest
-    environment: PROD
+    environment: PROD1
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
@@ -68,7 +68,8 @@ jobs:
           TARGET_DATE="${{ github.event.inputs.target_date || '2025-01-01' }}"
           echo "Checking files for date: $TARGET_DATE"
 
-          EXISTING_FILES=$(snow sql -x -q "LIST @STAGING.github_stage;" --format JSON || echo "[]")
+          # If stage doesn't exist yet on first PROD run, fall back cleanly to empty list
+          EXISTING_FILES=$(snow sql -x -q "LIST @STAGING.github_stage;" --format JSON 2>/dev/null || echo "[]")
 
           DOWNLOADED=0
           for H in $(seq 0 23); do
@@ -77,7 +78,9 @@ jobs:
               echo "Skipping $FILE (already in Snowflake stage)"
             else
               echo "Downloading $FILE..."
-              curl -f -s -S --retry 3 -o "data/${FILE}" "https://gharchive.org{FILE}"
+              curl -f -s -S --retry 3 \
+                -o "data/$FILE" \
+                "https://data.gharchive.org/$FILE"
               DOWNLOADED=$((DOWNLOADED + 1))
             fi
           done
@@ -89,14 +92,13 @@ jobs:
         run: |
           snow sql -x -f snowflake/2.staging/11_load_data_to_stage_cli.sql
 
-      - name: Load bronze till silver. 
+      - name: Create Bronze & Silver tables and procedures
         run: |
           snow sql -x -f snowflake/3.bronze/12_create_bronze_table.sql
-          snow sql -x -f snowflake/3.bronze/13_load_data_into_bronze.sql
           snow sql -x -f snowflake/4.silver/14_create_silver_flattened_table.sql
           snow sql -x -f snowflake/4.silver/15_load_data_into_silver.sql
 
-      - name: Build gold stored procedures. 
+      - name: Build Gold stored procedures
         run: |
           snow sql -x -f snowflake/5.gold/16_dim_users_current.sql
           snow sql -x -f snowflake/5.gold/17_dim_users_historical.sql
@@ -106,9 +108,13 @@ jobs:
           snow sql -x -f snowflake/5.gold/21_fact_github_events.sql
           snow sql -x -f snowflake/7.monitoring/sp_log_pipeline_health.sql
 
-      - name: Enable tasks. 
+      - name: Enable Task DAG
         run: |
           snow sql -x -f snowflake/6.tasks/99_create_and_enable_tasks.sql
+
+      - name: Load data into Bronze (triggers Stream & Task DAG)
+        run: |
+          snow sql -x -f snowflake/3.bronze/13_load_data_into_bronze.sql
 
   notify-failure:
     needs: [build-test, build-prod]
