@@ -7,12 +7,13 @@ USE WAREHOUSE GHE_WH;
 USE SCHEMA GOLD;
 
 
+
+
 CREATE OR REPLACE PROCEDURE GOLD.SP_CREATE_FACT_GITHUB_EVENTS()
 RETURNS STRING
 LANGUAGE SQL
 AS
 $$
-
 BEGIN
 
 CREATE TABLE IF NOT EXISTS FACT_GITHUB_EVENTS (
@@ -31,76 +32,55 @@ CREATE TABLE IF NOT EXISTS FACT_GITHUB_EVENTS (
     IS_PUBLIC BOOLEAN
 ); 
 
-
-
-
-MERGE INTO FACT_GITHUB_EVENTS t
-USING (
-    SELECT
-        s.EVENT_ID,
-        d.DATE_KEY,
-        h.SCD_ID AS USER_SCD_ID,
-        s.REPO_ID,
-        s.ORG_ID, 
-        e.EVENT_TYPE_KEY,
-        s.CREATED_AT,
-        s.PUSH_SIZE,
-        s.DISTINCT_SIZE,
-        s.COMMIT_COUNT,
-        s.ISSUE_ID,
-        s.PR_ID,
-        s.IS_PUBLIC
+INSERT INTO FACT_GITHUB_EVENTS (
+    EVENT_ID,
+    DATE_KEY,
+    USER_SCD_ID,
+    REPO_ID,
+    ORG_ID, 
+    EVENT_TYPE_KEY,
+    CREATED_AT,
+    PUSH_SIZE,
+    DISTINCT_SIZE,
+    COMMIT_COUNT,
+    ISSUE_ID,
+    PR_ID,
+    IS_PUBLIC
+)
+SELECT
+    s.EVENT_ID,
+    d.DATE_KEY,
+    h.SCD_ID AS USER_SCD_ID,
+    s.REPO_ID,
+    s.ORG_ID, 
+    e.EVENT_TYPE_KEY,
+    s.CREATED_AT,
+    s.PUSH_SIZE,
+    s.DISTINCT_SIZE,
+    s.COMMIT_COUNT,
+    s.ISSUE_ID,
+    s.PR_ID,
+    s.IS_PUBLIC
+FROM (
+    SELECT s.*
     FROM SILVER.GITHUB_EVENTS s
-    LEFT JOIN GOLD.DIM_USERS_HISTORICAL h
-        ON s.ACTOR_ID = h.USER_ID
-       AND s.CREATED_AT >= h.START_DATE
-       AND s.CREATED_AT < h.END_DATE
-    LEFT JOIN GOLD.DIM_DATE d
-        ON d.FULL_DATE = CAST(s.CREATED_AT AS DATE)
-    LEFT JOIN GOLD.DIM_EVENT_TYPES e
-        ON e.EVENT_TYPE = s.EVENT_TYPE
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM GOLD.FACT_GITHUB_EVENTS f
+        WHERE f.EVENT_ID = s.EVENT_ID
+    )
     QUALIFY ROW_NUMBER() OVER (PARTITION BY s.EVENT_ID ORDER BY s.CREATED_AT DESC) = 1
-) s 
-    ON t.EVENT_ID = s.EVENT_ID
-
-WHEN NOT MATCHED 
-    THEN 
-        INSERT (
-            EVENT_ID,
-            DATE_KEY,
-            USER_SCD_ID,
-            REPO_ID,
-            ORG_ID, 
-            EVENT_TYPE_KEY,
-            CREATED_AT,
-            PUSH_SIZE,
-            DISTINCT_SIZE,
-            COMMIT_COUNT,
-            ISSUE_ID,
-            PR_ID,
-            IS_PUBLIC
-        )
-        VALUES (
-            s.EVENT_ID, 
-            s.DATE_KEY,
-            s.USER_SCD_ID,
-            s.REPO_ID,
-            s.ORG_ID, 
-            s.EVENT_TYPE_KEY,
-            s.CREATED_AT,
-            s.PUSH_SIZE,
-            s.DISTINCT_SIZE,
-            s.COMMIT_COUNT,
-            s.ISSUE_ID,
-            s.PR_ID,
-            s.IS_PUBLIC
-        ); 
-
-
-COMMIT;
+) s
+LEFT JOIN GOLD.DIM_USERS_HISTORICAL h
+    ON s.ACTOR_ID = h.USER_ID
+   AND s.CREATED_AT >= h.START_DATE
+   AND s.CREATED_AT < COALESCE(h.END_DATE, '9999-12-31'::TIMESTAMP_NTZ)
+LEFT JOIN GOLD.DIM_DATE d
+    ON d.FULL_DATE = CAST(s.CREATED_AT AS DATE)
+LEFT JOIN GOLD.DIM_EVENT_TYPES e
+    ON e.EVENT_TYPE = s.EVENT_TYPE;
 
 RETURN 'SUCCESS';
 
 END;
-
 $$;
