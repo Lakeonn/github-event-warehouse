@@ -106,6 +106,7 @@ jobs:
           snow sql -x -f snowflake/5.gold/19_dim_repo_current.sql
           snow sql -x -f snowflake/5.gold/20_dim_date.sql
           snow sql -x -f snowflake/5.gold/21_fact_github_events.sql
+          snow sql -x -f snowflake/7.monitoring/sp_log_pipeline_health.sql
 
       - name: Enable Task DAG
         run: |

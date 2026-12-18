@@ -1,0 +1,92 @@
+USE ROLE ACCOUNTADMIN;
+USE WAREHOUSE GHE_WH;
+-- USE DATABASE PROD1;
+
+CREATE SCHEMA IF NOT EXISTS MONITORING;
+
+CREATE TABLE IF NOT EXISTS MONITORING.PIPELINE_HEALTH_LOG (
+    CHECK_ID NUMBER AUTOINCREMENT,
+    CHECK_TIMESTAMP TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
+    BRONZE_ROWS NUMBER,
+    SILVER_DISTINCT_EVENTS NUMBER,
+    GOLD_FACT_ROWS NUMBER,
+    ROW_GAP_SILVER_TO_GOLD NUMBER,
+    DIM_USERS_CURRENT_ROWS NUMBER,
+    DIM_USERS_HISTORICAL_ROWS NUMBER,
+    DIM_REPO_CURRENT_ROWS NUMBER,
+    UNMATCHED_USERS NUMBER,
+    USER_MATCH_PCT FLOAT,
+    PENDING_BRONZE_STREAM BOOLEAN,
+    RECENT_FAILED_TASKS NUMBER,
+    STATUS STRING
+);
+
+CREATE OR REPLACE PROCEDURE MONITORING.SP_LOG_PIPELINE_HEALTH()
+RETURNS STRING
+LANGUAGE SQL
+AS
+$$
+BEGIN
+
+    INSERT INTO MONITORING.PIPELINE_HEALTH_LOG (
+        BRONZE_ROWS,
+        SILVER_DISTINCT_EVENTS,
+        GOLD_FACT_ROWS,
+        ROW_GAP_SILVER_TO_GOLD,
+        DIM_USERS_CURRENT_ROWS,
+        DIM_USERS_HISTORICAL_ROWS,
+        DIM_REPO_CURRENT_ROWS,
+        UNMATCHED_USERS,
+        USER_MATCH_PCT,
+        PENDING_BRONZE_STREAM,
+        RECENT_FAILED_TASKS,
+        STATUS
+    )
+    WITH counts AS (
+        SELECT
+            (SELECT COUNT(*) FROM BRONZE.GITHUB_EVENTS_RAW) AS bronze_rows,
+            (SELECT COUNT(DISTINCT EVENT_ID) FROM SILVER.GITHUB_EVENTS) AS silver_distinct,
+            (SELECT COUNT(*) FROM GOLD.FACT_GITHUB_EVENTS) AS gold_rows,
+            (SELECT COUNT(*) FROM GOLD.DIM_USERS_CURRENT) AS dim_users_curr,
+            (SELECT COUNT(*) FROM GOLD.DIM_USERS_HISTORICAL) AS dim_users_hist,
+            (SELECT COUNT(*) FROM GOLD.DIM_REPO_CURRENT) AS dim_repo_curr
+    ),
+    dq AS (
+        SELECT
+            COUNT_IF(USER_SCD_ID IS NULL OR USER_SCD_ID = -1) AS unmatched_users,
+            ROUND(100.0 * COUNT_IF(USER_SCD_ID IS NOT NULL AND USER_SCD_ID <> -1) / NULLIF(COUNT(*), 0), 2) AS match_pct
+        FROM GOLD.FACT_GITHUB_EVENTS
+    ),
+    tasks AS (
+        SELECT COUNT(*) AS failed_cnt
+        FROM TABLE(INFORMATION_SCHEMA.TASK_HISTORY(
+            SCHEDULED_TIME_RANGE_START => DATEADD('hour', -24, CURRENT_TIMESTAMP())
+        ))
+        WHERE DATABASE_NAME = CURRENT_DATABASE()
+          AND STATE = 'FAILED'
+    )
+    SELECT
+        c.bronze_rows,
+        c.silver_distinct,
+        c.gold_rows,
+        (c.silver_distinct - c.gold_rows) AS row_gap,
+        c.dim_users_curr,
+        c.dim_users_hist,
+        c.dim_repo_curr,
+        dq.unmatched_users,
+        dq.match_pct,
+        SYSTEM$STREAM_HAS_DATA('BRONZE.GITHUB_EVENTS_RAW_STREAM') AS pending_stream,
+        t.failed_cnt,
+        CASE
+            WHEN t.failed_cnt > 0 THEN 'FAILED_TASKS_DETECTED'
+            WHEN (c.silver_distinct - c.gold_rows) > 0 THEN 'WARNING_ROW_GAP'
+            ELSE 'HEALTHY'
+        END AS status
+    FROM counts c
+    CROSS JOIN dq
+    CROSS JOIN tasks t;
+
+    RETURN 'SUCCESS';
+
+END;
+$$;
